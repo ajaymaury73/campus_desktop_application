@@ -19,10 +19,15 @@ const { spawn } = require('child_process');
 // --------------------------------------
 
 let mainWindow = null;
+
 let backendProcess = null;
 let backendStartedByApp = false;
+
 let angularDevProcess = null;
+let businessDevProcess = null;
+
 let frontendServer = null;
+
 let isQuitting = false;
 
 let updateDownloaded = false;
@@ -42,18 +47,24 @@ const BACKEND_PORT = 8080;
 
 const ANGULAR_DEV_HOST = '127.0.0.1';
 const ANGULAR_DEV_PORT = 4200;
-const ANGULAR_DEV_URL =
-    `http://${ANGULAR_DEV_HOST}:${ANGULAR_DEV_PORT}`;
+
+const BUSINESS_DEV_HOST = '127.0.0.1';
+const BUSINESS_DEV_PORT = 4202;
 
 const ANGULAR_PROD_HOST = '127.0.0.1';
 const ANGULAR_PROD_PORT = 4201;
-const ANGULAR_PROD_URL =
-    `http://${ANGULAR_PROD_HOST}:${ANGULAR_PROD_PORT}`;
 
-// Replace this with your actual update hosting URL.
-// It must end with / and contain latest.yml.
-const UPDATE_SERVER_URL =
-    'https://YOUR-UPDATE-SERVER.com/campusflow/releases/';
+const ANGULAR_PROD_URL =
+    `http://${ANGULAR_PROD_HOST}:${ANGULAR_PROD_PORT}/erp/`;
+
+const BUSINESS_PROD_URL =
+    `http://${ANGULAR_PROD_HOST}:${ANGULAR_PROD_PORT}/business/`;
+
+const ANGULAR_DEV_URL =
+    `http://${ANGULAR_DEV_HOST}:${ANGULAR_DEV_PORT}`;
+
+const BUSINESS_DEV_URL =
+    `http://${BUSINESS_DEV_HOST}:${BUSINESS_DEV_PORT}`;
 
 // --------------------------------------
 // PATHS
@@ -82,6 +93,10 @@ function getFrontendPath() {
 
 function getAngularProjectPath() {
     return path.join(__dirname, '..', 'campusflow-web');
+}
+
+function getBusinessProjectPath() {
+    return path.join(__dirname, '..', 'campusflow-business');
 }
 
 // --------------------------------------
@@ -182,6 +197,7 @@ async function startBackend() {
     );
 
     if (existingBackend) {
+
         console.log(
             'Backend already running. Using existing backend.'
         );
@@ -220,17 +236,11 @@ async function startBackend() {
     backendStartedByApp = true;
 
     backendProcess.once('error', (error) => {
-        console.error(
-            'Backend process error:',
-            error
-        );
+        console.error('Backend process error:', error);
     });
 
     backendProcess.once('exit', (code) => {
-        console.log(
-            'Backend exited with code:',
-            code
-        );
+        console.log('Backend exited with code:', code);
     });
 
     console.log('Waiting for backend...');
@@ -247,28 +257,22 @@ async function startBackend() {
 }
 
 // --------------------------------------
-// DEVELOPMENT ANGULAR STARTUP
+// ANGULAR DEVELOPMENT SERVER
 // --------------------------------------
 
-async function startAngularDevServer() {
+async function startAngularProject({
+    projectPath,
+    host,
+    port,
+    serviceName
+}) {
 
-    console.log(
-        'Checking Angular development server...'
-    );
-
-    const alreadyRunning = await isPortOpen(
-        ANGULAR_DEV_HOST,
-        ANGULAR_DEV_PORT
-    );
+    const alreadyRunning = await isPortOpen(host, port);
 
     if (alreadyRunning) {
-        console.log(
-            'Angular dev server already running.'
-        );
-        return;
+        console.log(serviceName + ' already running.');
+        return null;
     }
-
-    const projectPath = getAngularProjectPath();
 
     const angularCli = path.join(
         projectPath,
@@ -283,23 +287,22 @@ async function startAngularDevServer() {
         throw new Error(
             'Angular CLI not found:\n' +
             angularCli +
-            '\nPlease run npm install inside campusflow-web.'
+            '\nPlease run npm install inside:\n' +
+            projectPath
         );
     }
 
-    console.log(
-        'Starting Angular development server...'
-    );
+    console.log('Starting ' + serviceName + '...');
 
-    angularDevProcess = spawn(
+    const childProcess = spawn(
         process.execPath,
         [
             angularCli,
             'serve',
             '--host',
-            ANGULAR_DEV_HOST,
+            host,
             '--port',
-            String(ANGULAR_DEV_PORT)
+            String(port)
         ],
         {
             cwd: projectPath,
@@ -308,37 +311,46 @@ async function startAngularDevServer() {
         }
     );
 
-    angularDevProcess.once('error', (error) => {
-        console.error(
-            'Angular process error:',
-            error
-        );
+    childProcess.once('error', (error) => {
+        console.error(serviceName + ' error:', error);
     });
 
-    angularDevProcess.once('exit', (code) => {
-        console.log(
-            'Angular dev server exited with code:',
-            code
-        );
+    childProcess.once('exit', (code) => {
+        console.log(serviceName + ' exited:', code);
     });
-
-    console.log('Waiting for Angular...');
 
     await waitForPort(
-        ANGULAR_DEV_HOST,
-        ANGULAR_DEV_PORT,
+        host,
+        port,
         120000,
-        angularDevProcess,
-        'Angular development server'
+        childProcess,
+        serviceName
     );
 
-    console.log(
-        'Angular development server is ready.'
-    );
+    console.log(serviceName + ' is ready.');
+
+    return childProcess;
+}
+
+async function startAngularDevServer() {
+
+    angularDevProcess = await startAngularProject({
+        projectPath: getAngularProjectPath(),
+        host: ANGULAR_DEV_HOST,
+        port: ANGULAR_DEV_PORT,
+        serviceName: 'CampusFlow ERP Angular'
+    });
+
+    businessDevProcess = await startAngularProject({
+        projectPath: getBusinessProjectPath(),
+        host: BUSINESS_DEV_HOST,
+        port: BUSINESS_DEV_PORT,
+        serviceName: 'CampusFlow Business Angular'
+    });
 }
 
 // --------------------------------------
-// PRODUCTION ANGULAR LOCAL SERVER
+// MIME TYPES
 // --------------------------------------
 
 function getMimeType(filePath) {
@@ -364,108 +376,303 @@ function getMimeType(filePath) {
         '.eot': 'application/vnd.ms-fontobject',
         '.pdf': 'application/pdf',
         '.txt': 'text/plain; charset=utf-8',
-        '.map': 'application/json'
+        '.map': 'application/json',
+        '.wasm': 'application/wasm'
     };
 
     return mimeTypes[ext] ||
         'application/octet-stream';
 }
 
+// --------------------------------------
+// SAFE STATIC FILE SERVER
+// --------------------------------------
+
+function sendNotFound(res) {
+    res.writeHead(404, {
+        'Content-Type': 'text/plain; charset=utf-8'
+    });
+
+    res.end('404 - File Not Found');
+}
+
+function sendStaticFile(res, filePath) {
+
+    const mimeType = getMimeType(filePath);
+
+    const isHtml = path.extname(filePath).toLowerCase() === '.html';
+
+    res.writeHead(200, {
+        'Content-Type': mimeType,
+        'Cache-Control': isHtml
+            ? 'no-cache'
+            : 'public, max-age=31536000, immutable'
+    });
+
+    const stream = fs.createReadStream(filePath);
+
+    stream.on('error', (error) => {
+
+        console.error('Static file error:', error);
+
+        if (!res.headersSent) {
+            res.writeHead(500);
+        }
+
+        res.end('Internal Server Error');
+    });
+
+    stream.pipe(res);
+}
+
+function resolveStaticFile(rootPath, relativePath) {
+
+    const absoluteRoot = path.resolve(rootPath);
+
+    const safePath = path.resolve(
+        absoluteRoot,
+        '.' + relativePath
+    );
+
+    const relative = path.relative(
+        absoluteRoot,
+        safePath
+    );
+
+    if (
+        relative === '..' ||
+        relative.startsWith('..' + path.sep) ||
+        path.isAbsolute(relative)
+    ) {
+        return null;
+    }
+
+    return safePath;
+}
+
+function serveAngularApplication(
+    req,
+    res,
+    urlPath,
+    routePrefix,
+    applicationName
+) {
+
+    const appRoot = path.join(
+        getFrontendPath(),
+        applicationName
+    );
+
+    const indexPath = path.join(
+        appRoot,
+        'index.html'
+    );
+
+    if (!fs.existsSync(indexPath)) {
+        console.error(
+            applicationName + ' index.html missing:',
+            indexPath
+        );
+
+        res.writeHead(500);
+        res.end(applicationName + ' frontend is not installed.');
+        return;
+    }
+
+    // Redirect /erp to /erp/
+    if (urlPath === routePrefix) {
+
+        res.writeHead(301, {
+            Location: routePrefix + '/'
+        });
+
+        res.end();
+        return;
+    }
+
+    // Remove application prefix.
+    let relativePath = urlPath.substring(
+        routePrefix.length
+    );
+
+    if (!relativePath.startsWith('/')) {
+        relativePath = '/' + relativePath;
+    }
+
+    const filePath = resolveStaticFile(
+        appRoot,
+        relativePath
+    );
+
+    if (!filePath) {
+        res.writeHead(403);
+        res.end('Forbidden');
+        return;
+    }
+
+    let finalPath = filePath;
+
+    try {
+
+        if (
+            fs.existsSync(finalPath) &&
+            fs.statSync(finalPath).isDirectory()
+        ) {
+            finalPath = path.join(finalPath, 'index.html');
+        }
+
+        if (
+            !fs.existsSync(finalPath) ||
+            !fs.statSync(finalPath).isFile()
+        ) {
+
+            // Angular SPA route fallback.
+            if (!path.extname(relativePath)) {
+                finalPath = indexPath;
+            } else {
+                sendNotFound(res);
+                return;
+            }
+        }
+
+        sendStaticFile(res, finalPath);
+
+    } catch (error) {
+
+        console.error(
+            'Frontend serving error:',
+            error
+        );
+
+        res.writeHead(500);
+        res.end('Internal Server Error');
+    }
+}
+
+// --------------------------------------
+// PRODUCTION FRONTEND SERVER
+// --------------------------------------
+
 function startFrontendServer() {
 
     return new Promise((resolve, reject) => {
 
         const frontendPath = getFrontendPath();
-        const indexPath = path.join(
+
+        const erpIndex = path.join(
             frontendPath,
+            'erp',
             'index.html'
         );
 
-        if (!fs.existsSync(indexPath)) {
+        const businessIndex = path.join(
+            frontendPath,
+            'business',
+            'index.html'
+        );
+
+        if (!fs.existsSync(erpIndex)) {
             reject(
                 new Error(
-                    'Angular index.html not found:\n' +
-                    indexPath
+                    'CampusFlow ERP index.html not found:\n' +
+                    erpIndex +
+                    '\nPlease run the release build script.'
                 )
             );
             return;
         }
 
-        frontendServer = http.createServer(
-            (req, res) => {
+        if (!fs.existsSync(businessIndex)) {
+            reject(
+                new Error(
+                    'CampusFlow Business index.html not found:\n' +
+                    businessIndex +
+                    '\nPlease run the release build script.'
+                )
+            );
+            return;
+        }
 
-                let requestedPath;
+        frontendServer = http.createServer((req, res) => {
 
-                try {
-                    requestedPath = decodeURIComponent(
-                        new URL(
-                            req.url,
-                            'http://localhost'
-                        ).pathname
-                    );
-                } catch (error) {
-                    res.writeHead(400);
-                    res.end('Bad Request');
-                    return;
-                }
+            if (req.method !== 'GET' && req.method !== 'HEAD') {
+                res.writeHead(405);
+                res.end('Method Not Allowed');
+                return;
+            }
 
-                const safePath = path.resolve(
-                    frontendPath,
-                    '.' + requestedPath
+            let requestedPath;
+
+            try {
+                requestedPath = decodeURIComponent(
+                    new URL(
+                        req.url,
+                        'http://127.0.0.1'
+                    ).pathname
                 );
+            } catch (error) {
+                res.writeHead(400);
+                res.end('Bad Request');
+                return;
+            }
 
-                const relativePath = path.relative(
-                    frontendPath,
-                    safePath
-                );
-
-                // Prevent access outside frontend directory.
-                if (
-                    relativePath.startsWith(
-                        '..' + path.sep
-                    ) ||
-                    relativePath === '..' ||
-                    path.isAbsolute(relativePath)
-                ) {
-                    res.writeHead(403);
-                    res.end('Forbidden');
-                    return;
-                }
-
-                let filePath = safePath;
-
-                if (
-                    !fs.existsSync(filePath) ||
-                    !fs.statSync(filePath).isFile()
-                ) {
-
-                    // Angular SPA route fallback.
-                    if (!path.extname(requestedPath)) {
-                        filePath = indexPath;
-                    } else {
-                        res.writeHead(404);
-                        res.end('File Not Found');
-                        return;
-                    }
-                }
-
-                res.writeHead(200, {
-                    'Content-Type': getMimeType(filePath),
-                    'Cache-Control': 'no-cache'
+            if (
+                requestedPath === '/' ||
+                requestedPath === '/index.html'
+            ) {
+                res.writeHead(302, {
+                    Location: '/erp/'
                 });
 
-                fs.createReadStream(filePath)
-                    .on('error', () => {
-
-                        if (!res.headersSent) {
-                            res.writeHead(500);
-                        }
-
-                        res.end('Internal Server Error');
-                    })
-                    .pipe(res);
+                res.end();
+                return;
             }
-        );
+
+            if (
+                requestedPath === '/erp' ||
+                requestedPath.startsWith('/erp/')
+            ) {
+                serveAngularApplication(
+                    req,
+                    res,
+                    requestedPath,
+                    '/erp',
+                    'erp'
+                );
+
+                return;
+            }
+
+            if (
+                requestedPath === '/business' ||
+                requestedPath.startsWith('/business/')
+            ) {
+                serveAngularApplication(
+                    req,
+                    res,
+                    requestedPath,
+                    '/business',
+                    'business'
+                );
+
+                return;
+            }
+
+            // API is served directly by Spring Boot on port 8080.
+            if (
+                requestedPath === '/api' ||
+                requestedPath.startsWith('/api/')
+            ) {
+                res.writeHead(404);
+                res.end(
+                    'API is available at http://127.0.0.1:8080'
+                );
+
+                return;
+            }
+
+            sendNotFound(res);
+        });
 
         frontendServer.once('error', reject);
 
@@ -475,8 +682,13 @@ function startFrontendServer() {
             () => {
 
                 console.log(
-                    'Angular production server running at:',
+                    'CampusFlow ERP:',
                     ANGULAR_PROD_URL
+                );
+
+                console.log(
+                    'CampusFlow Business:',
+                    BUSINESS_PROD_URL
                 );
 
                 resolve();
@@ -508,26 +720,25 @@ function sendUpdateStatus(status, details = {}) {
 function initializeAutoUpdater() {
 
     if (!app.isPackaged) {
+
         console.log(
             'Auto update disabled in development mode.'
         );
+
         return;
     }
 
     console.log('Initializing CampusFlow auto updater...');
 
+    // Uses GitHub provider from package.json build.publish.
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.allowDowngrade = false;
 
-    autoUpdater.setFeedURL({
-        provider: 'generic',
-        url: UPDATE_SERVER_URL
-    });
-
     autoUpdater.on(
         'checking-for-update',
         () => {
+
             updateCheckInProgress = true;
 
             sendUpdateStatus('checking');
@@ -747,7 +958,6 @@ ipcMain.handle(
             };
         }
 
-        // Install update and restart application.
         autoUpdater.quitAndInstall(false, true);
 
         return {
@@ -757,37 +967,58 @@ ipcMain.handle(
 );
 
 // --------------------------------------
-// STOP SERVICES
+// STOP DEVELOPMENT SERVERS
 // --------------------------------------
+
+function stopChildProcess(childProcess, serviceName) {
+
+    if (
+        childProcess &&
+        childProcess.exitCode === null
+    ) {
+        console.log('Stopping ' + serviceName + '...');
+
+        childProcess.kill();
+    }
+}
 
 function stopAngularDevServer() {
 
-    if (
-        angularDevProcess &&
-        angularDevProcess.exitCode === null
-    ) {
-        console.log(
-            'Stopping Angular development server...'
-        );
+    stopChildProcess(
+        angularDevProcess,
+        'CampusFlow ERP Angular'
+    );
 
-        angularDevProcess.kill();
-    }
+    stopChildProcess(
+        businessDevProcess,
+        'CampusFlow Business Angular'
+    );
 
     angularDevProcess = null;
+    businessDevProcess = null;
 }
+
+// --------------------------------------
+// STOP FRONTEND SERVER
+// --------------------------------------
 
 function stopFrontendServer() {
 
     if (frontendServer) {
 
         console.log(
-            'Stopping Angular production frontend...'
+            'Stopping CampusFlow frontend server...'
         );
 
         frontendServer.close();
+
         frontendServer = null;
     }
 }
+
+// --------------------------------------
+// STOP BACKEND
+// --------------------------------------
 
 function stopBackend() {
 
@@ -796,6 +1027,7 @@ function stopBackend() {
         backendProcess &&
         backendProcess.exitCode === null
     ) {
+
         console.log(
             'Stopping CampusFlow backend...'
         );
@@ -825,6 +1057,7 @@ async function createWindow() {
         title: 'CampusFlow ERP',
 
         webPreferences: {
+
             preload: path.join(
                 __dirname,
                 'preload.js'
@@ -848,7 +1081,7 @@ async function createWindow() {
         (event, code, description) => {
 
             console.error(
-                'Angular loading failed:',
+                'Frontend loading failed:',
                 code,
                 description
             );
@@ -881,12 +1114,11 @@ app.whenReady().then(async () => {
 
     try {
 
-        console.log('Starting CampusFlow ERP...');
+        console.log('Starting CampusFlow Desktop...');
 
-        // Register updater before opening the UI.
         initializeAutoUpdater();
 
-        // Start MongoDB-dependent backend.
+        // MongoDB must be running before backend.
         await startBackend();
 
         if (isQuitting) return;
@@ -894,12 +1126,16 @@ app.whenReady().then(async () => {
         if (app.isPackaged) {
 
             console.log(
-                'Starting Angular production frontend...'
+                'Starting production frontend server...'
             );
 
             await startFrontendServer();
 
         } else {
+
+            console.log(
+                'Starting development Angular applications...'
+            );
 
             await startAngularDevServer();
         }
@@ -908,7 +1144,7 @@ app.whenReady().then(async () => {
 
         await createWindow();
 
-        // Automatically check for updates after startup.
+        // Automatic update check.
         if (app.isPackaged) {
 
             setTimeout(() => {
@@ -967,6 +1203,7 @@ app.on('activate', async () => {
     ) {
 
         try {
+
             await createWindow();
 
         } catch (error) {
@@ -988,7 +1225,9 @@ app.on('before-quit', () => {
     isQuitting = true;
 
     stopAngularDevServer();
+
     stopFrontendServer();
+
     stopBackend();
 });
 

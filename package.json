@@ -2,17 +2,19 @@
 {
   "name": "campusflow-desktop",
   "version": "1.0.1",
-  "description": "CampusFlow College ERP Desktop Application",
+  "description": "CampusFlow College ERP and Business Desktop Application",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win nsis",
-    "dist:win": "electron-builder --win nsis",
-    "publish:win": "electron-builder --win nsis --publish always"
+    "build:release": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1",
+    "dist": "npm run dist:win",
+    "dist:win": "npm run build:release && electron-builder --win nsis",
+    "publish:win": "npm run build:release && electron-builder --win nsis --publish always"
   },
   "keywords": [
     "campusflow",
     "college-erp",
+    "business-admin",
     "desktop",
     "auto-update"
   ],
@@ -51,7 +53,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },
