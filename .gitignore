@@ -1,0 +1,25 @@
+
+# Node dependencies
+node_modules/
+
+# Electron build output
+dist/
+release/
+out/
+
+# Backend binary - keep locally for installer builds
+backend/campusflow-backend.jar
+
+# Logs
+*.log
+npm-debug.log*
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
