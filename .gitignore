@@ -7,8 +7,11 @@ dist/
 release/
 out/
 
-# Backend binary - keep locally for installer builds
-backend/campusflow-backend.jar
+# Backend JAR - keep locally for packaging
+backend/*.jar
+
+# Source maps
+*.map
 
 # Logs
 *.log
